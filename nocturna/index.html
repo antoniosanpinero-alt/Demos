@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NOCTURNA · Perfumería de autor (demo)</title>
+<meta name="description" content="Demo inmersiva de un negocio ficticio: una perfumería de autor contada con una cámara 3D que se mueve al hacer scroll.">
+<meta name="theme-color" content="#050407">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23050407'/%3E%3Ctext x='32' y='44' font-family='Georgia' font-size='34' text-anchor='middle' fill='%23E8B46A'%3EN%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400&family=Hanken+Grotesk:wght@300;400&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #050407;
+  --ink: #F3EADB;
+  --muted: rgba(243, 234, 219, 0.56);
+  --amber: #E8B46A;
+  --line: rgba(243, 234, 219, 0.14);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); }
+body {
+  font-family: "Hanken Grotesk", system-ui, sans-serif; font-weight: 300; line-height: 1.55;
+  -webkit-font-smoothing: antialiased; overscroll-behavior: none;
+}
+::selection { background: var(--amber); color: var(--bg); }
+a { color: inherit; }
+
+/* Escena fija y recorrido de scroll */
+#gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 0; }
+.track { height: 1000vh; position: relative; z-index: 1; }
+.no-webgl #gl { display: none; }
+.no-webgl body, .no-webgl { background: radial-gradient(60% 50% at 50% 45%, #3a2410, var(--bg) 70%) fixed; }
+
+/* Grano y viñeta encima de todo */
+.grain, .vignette { position: fixed; inset: 0; pointer-events: none; z-index: 3; }
+.vignette { background: radial-gradient(120% 90% at 50% 50%, transparent 55%, rgba(0,0,0,0.65)); }
+.grain {
+  opacity: 0.09; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  animation: grain 0.9s steps(4) infinite;
+}
+@keyframes grain { 0%{transform:translate(0,0)} 25%{transform:translate(-3%,2%)} 50%{transform:translate(2%,-3%)} 75%{transform:translate(-2%,-1%)} 100%{transform:translate(0,0)} }
+.flash { position: fixed; inset: 0; z-index: 2; pointer-events: none; opacity: 0;
+  background: radial-gradient(circle at 50% 50%, #FFE2B0, #E8B46A 35%, #2a1606 100%); }
+
+/* Interfaz fija */
+.hud { position: fixed; z-index: 4; font-family: "JetBrains Mono", monospace; font-size: 11px;
+  letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); }
+.hud-tl { top: max(24px, env(safe-area-inset-top)); left: 28px; color: var(--ink); text-decoration: none; letter-spacing: 0.5em; }
+.hud-tr { top: max(20px, env(safe-area-inset-top)); right: 28px; }
+.hud-tr a { color: var(--bg); background: var(--amber); text-decoration: none; padding: 10px 16px; border-radius: 999px; display: inline-block; }
+.hud-bl { bottom: max(26px, env(safe-area-inset-bottom)); left: 28px; }
+.hud-bl b { color: var(--ink); font-weight: 400; }
+.hud-br { bottom: max(26px, env(safe-area-inset-bottom)); right: 28px; display: flex; align-items: center; gap: 14px; }
+.bar { width: 120px; height: 1px; background: var(--line); position: relative; overflow: hidden; }
+.bar i { position: absolute; inset: 0; background: var(--amber); transform-origin: left; transform: scaleX(0); }
+
+/* Capítulos: texto fijo que aparece según el scroll */
+.chap { position: fixed; z-index: 4; pointer-events: none; opacity: 0; will-change: opacity, transform, filter; }
+.chap.on { pointer-events: auto; }
+.eyebrow { font-family: "JetBrains Mono", monospace; font-size: 11px; letter-spacing: 0.24em; text-transform: uppercase; color: var(--amber); margin: 0 0 18px; }
+.chap h2 { font-family: "Instrument Serif", serif; font-weight: 400; font-size: clamp(2.6rem, 6vw, 5.4rem); line-height: 0.95; margin: 0; letter-spacing: -0.01em; }
+.chap h2 em { color: var(--amber); }
+.chap p.body { max-width: 34ch; color: var(--muted); font-size: 16px; margin: 20px 0 0; }
+.left { left: 7vw; top: 50%; transform: translateY(-50%); }
+.right { right: 7vw; top: 50%; transform: translateY(-50%); text-align: right; }
+.right p.body { margin-left: auto; }
+.center { left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; width: min(90vw, 900px); }
+.center p.body { margin-inline: auto; }
+
+#c0 h1 { font-family: "Instrument Serif", serif; font-weight: 400; font-size: clamp(3.4rem, 15vw, 13rem); letter-spacing: 0.08em; line-height: 0.9; margin: 0; padding-left: 0.08em; }
+#c0 .hint { margin-top: 34px; font-family: "JetBrains Mono", monospace; font-size: 11px; letter-spacing: 0.3em; text-transform: uppercase; color: var(--muted); }
+#c0 .hint::after { content: ""; display: block; width: 1px; height: 46px; margin: 16px auto 0; background: linear-gradient(var(--amber), transparent); animation: drip 2.2s ease-in-out infinite; transform-origin: top; }
+@keyframes drip { 0%{transform:scaleY(0)} 50%{transform:scaleY(1)} 100%{transform:scaleY(1); opacity:0} }
+
+.note-n { font-family: "Instrument Serif", serif; font-style: italic; color: var(--amber); font-size: 1.4rem; }
+.final .fine { max-width: 34ch; }
+.final .price { font-family: "JetBrains Mono", monospace; font-size: 12px; letter-spacing: 0.2em; color: var(--muted); margin-top: 18px; text-transform: uppercase; }
+.cta { display: inline-block; margin-top: 30px; background: var(--amber); color: var(--bg); text-decoration: none;
+  font-family: "JetBrains Mono", monospace; font-size: 12px; letter-spacing: 0.2em; text-transform: uppercase;
+  padding: 16px 26px; border-radius: 999px; transition: transform .3s ease, box-shadow .3s ease; }
+.cta:hover { transform: translateY(-2px); background: var(--ink); }
+.fine { margin-top: 26px; font-size: 12px; color: var(--muted); }
+
+/* Pantalla de carga */
+.loader { position: fixed; inset: 0; z-index: 10; background: var(--bg); display: grid; place-items: center; transition: opacity 0.9s ease, visibility 0.9s; }
+.loader.done { opacity: 0; visibility: hidden; }
+.loader div { font-family: "JetBrains Mono", monospace; font-size: 11px; letter-spacing: 0.3em; color: var(--muted); text-align: center; }
+.loader b { display: block; font-family: "Instrument Serif", serif; font-weight: 400; font-size: 4rem; color: var(--ink); letter-spacing: 0; margin-bottom: 6px; }
+
+/* Modo grabación: sin cursor ni barra (añade ?rec a la URL) */
+.rec, .rec * { cursor: none !important; }
+.rec { scrollbar-width: none; }
+.rec::-webkit-scrollbar { display: none; }
+
+@media (max-width: 760px) {
+  .left, .right { left: 24px; right: 24px; top: auto; bottom: calc(96px + env(safe-area-inset-bottom)); transform: none; text-align: left; }
+  .right p.body { margin-left: 0; }
+  .chap p.body { font-size: 15px; }
+  .hud-tl { left: 20px; } .hud-tr { right: 20px; } .hud-bl { left: 20px; } .hud-br { right: 20px; }
+  .bar { width: 64px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .grain, #c0 .hint::after { animation: none; }
+}
+</style>
+</head>
+<body>
+
+<div class="loader" id="loader"><div><b id="pct">0</b>NOCTURNA · CARGANDO</div></div>
+
+<canvas id="gl" aria-hidden="true"></canvas>
+<div class="flash" id="flash"></div>
+<div class="vignette"></div>
+<div class="grain"></div>
+
+<a class="hud hud-tl" href="#top">NOCTURNA</a>
+<div class="hud hud-tr"><a href="#muestra" data-jump="1">Pide muestra</a></div>
+<div class="hud hud-bl"><b id="chapN">01</b> / 05 — <span id="chapT">Origen</span></div>
+<div class="hud hud-br"><span id="pctHud">000</span><div class="bar"><i id="barFill"></i></div></div>
+
+<main>
+  <section class="chap center" id="c0" data-a="-1" data-b="0.085">
+    <h1>NOCTURNA</h1>
+    <p class="eyebrow" style="margin-top:22px">Perfumería de autor · Madrid</p>
+    <div class="hint">Desliza</div>
+  </section>
+
+  <section class="chap left" id="c1" data-a="0.10" data-b="0.22">
+    <h2>Hecho<br><em>de noche.</em></h2>
+    <p class="body">Cada frasco reposa noventa noches en una bodega a oscuras, a catorce grados. Sin prisa. Sin luz.</p>
+  </section>
+
+  <section class="chap right" id="c2" data-a="0.26" data-b="0.355">
+    <h2>Bergamota<br><em>de Calabria.</em></h2>
+    <p class="body"><span class="note-n">i.</span> Lo primero que llega. Cítrico, verde, casi frío.</p>
+  </section>
+
+  <section class="chap left" id="c3" data-a="0.365" data-b="0.455">
+    <h2>Rosa<br><em>damascena.</em></h2>
+    <p class="body"><span class="note-n">ii.</span> Lo que se queda en la piel cuando el cítrico se va.</p>
+  </section>
+
+  <section class="chap right" id="c4" data-a="0.465" data-b="0.555">
+    <h2>Ámbar<br><em>y cedro.</em></h2>
+    <p class="body"><span class="note-n">iii.</span> Lo que sigue ahí a la mañana siguiente.</p>
+  </section>
+
+  <section class="chap center" id="c5" data-a="0.63" data-b="0.77">
+    <h2>Un perfume no se huele.<br><em>Se habita.</em></h2>
+  </section>
+
+  <section class="chap left final" id="muestra" data-a="0.88" data-b="9">
+    <h2>Nocturna <em>Nº&nbsp;1</em></h2>
+    <p class="price">Eau de parfum · 50 ml · 128 €</p>
+    <a class="cta" href="#muestra">Pide tu muestra gratis</a>
+    <p class="fine">Negocio ficticio creado como demo. No hay tienda ni productos reales.</p>
+  </section>
+</main>
+
+<div class="track" id="top"></div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const qs = new URLSearchParams(location.search);
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const mobile = matchMedia('(max-width: 760px), (pointer: coarse)').matches;
+if (qs.has('rec')) document.documentElement.classList.add('rec');
+
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const lerp = (a, b, t) => a + (b - a) * t;
+
+// Pantalla de carga: contador que avanza hasta que la escena está lista
+let ready = false, shown = 0;
+(function tick() {
+  shown = Math.min(ready ? 100 : 92, shown + (ready ? 6 : 1.4));
+  $('pct').textContent = Math.round(shown);
+  if (shown >= 100) { $('loader').classList.add('done'); return; }
+  requestAnimationFrame(tick);
+})();
+
+// ---------- Escena ----------
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas: $('gl'), antialias: !mobile, powerPreference: 'high-performance' });
+} catch (e) {
+  document.documentElement.classList.add('no-webgl'); ready = true;
+}
+
+const chaps = [...document.querySelectorAll('.chap')];
+const titles = [[0, '01', 'Origen'], [0.25, '02', 'Notas'], [0.58, '03', 'Dentro'], [0.86, '04', 'Nº 1']];
+
+function updateDom(p) {
+  for (const el of chaps) {
+    const a = +el.dataset.a, b = +el.dataset.b, f = 0.03;
+    const v = smooth(a, a + f, p) * (1 - smooth(b - f, b, p));
+    el.style.opacity = v.toFixed(3);
+    el.style.filter = v < 0.999 ? `blur(${((1 - v) * 10).toFixed(1)}px)` : 'none';
+    el.classList.toggle('on', v > 0.5);
+  }
+  let t = titles[0];
+  for (const x of titles) if (p >= x[0]) t = x;
+  $('chapN').textContent = t[1]; $('chapT').textContent = t[2];
+  $('pctHud').textContent = String(Math.round(p * 100)).padStart(3, '0');
+  $('barFill').style.transform = `scaleX(${p})`;
+  // destello al entrar en el frasco: tapa el cambio de plano
+  $('flash').style.opacity = (smooth(0.765, 0.80, p) * (1 - smooth(0.80, 0.86, p))).toFixed(3);
+}
+
+function progress() {
+  const max = document.documentElement.scrollHeight - innerHeight;
+  return max > 0 ? clamp(scrollY / max, 0, 1) : 0;
+}
+
+// Saltar a la muestra y modo automático (para grabar vídeos: tecla A o ?auto)
+document.querySelector('[data-jump]').addEventListener('click', (e) => {
+  e.preventDefault();
+  scrollTo({ top: document.documentElement.scrollHeight, behavior: reduced ? 'auto' : 'smooth' });
+});
+let auto = null;
+function startAuto() {
+  const dur = (+qs.get('auto') || 40) * 1000, t0 = performance.now(), y0 = scrollY;
+  const max = document.documentElement.scrollHeight - innerHeight;
+  auto = (now) => {
+    const t = clamp((now - t0) / dur, 0, 1);
+    scrollTo(0, lerp(y0, max, t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2));
+    if (t >= 1) auto = null;
+  };
+}
+addEventListener('keydown', (e) => { if (e.key === 'a' || e.key === 'A') auto ? (auto = null) : startAuto(); });
+['wheel', 'touchstart'].forEach((ev) => addEventListener(ev, () => { auto = null; }, { passive: true }));
+
+if (!renderer) {
+  addEventListener('scroll', () => updateDom(progress()), { passive: true });
+  updateDom(progress());
+} else {
+
+renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 1.5 : 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#050407');
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.55;
+
+const camera = new THREE.PerspectiveCamera(mobile ? 46 : 35, innerWidth / innerHeight, 0.05, 200);
+
+// Resplandor ámbar detrás del frasco
+const gc = document.createElement('canvas'); gc.width = gc.height = 256;
+const g = gc.getContext('2d'), grd = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+grd.addColorStop(0, 'rgba(232,180,106,0.9)'); grd.addColorStop(0.35, 'rgba(170,90,30,0.35)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
+g.fillStyle = grd; g.fillRect(0, 0, 256, 256);
+const glow = new THREE.Mesh(new THREE.PlaneGeometry(16, 16),
+  new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(gc), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+glow.position.set(0, 0.3, -6); scene.add(glow);
+
+// ---------- Frasco ----------
+const bottle = new THREE.Group(); scene.add(bottle);
+const prof = [[0, -1.6], [0.92, -1.6], [1.04, -1.52], [1.1, -1.3], [1.1, 0.85], [1.02, 1.1], [0.72, 1.28], [0.34, 1.36], [0.31, 1.66], [0, 1.66]]
+  .map(([x, y]) => new THREE.Vector2(x, y));
+const glass = new THREE.Mesh(new THREE.LatheGeometry(prof, 96), new THREE.MeshPhysicalMaterial({
+  color: '#ffffff', metalness: 0, roughness: 0.04, transmission: 1, thickness: 0.9, ior: 1.5,
+  clearcoat: 1, clearcoatRoughness: 0.05, attenuationColor: new THREE.Color('#ffe7c4'), attenuationDistance: 3,
+}));
+bottle.add(glass);
+const liqProf = [[0, -1.46], [0.88, -1.46], [0.98, -1.25], [0.98, 0.8], [0.9, 0.98], [0, 0.98]].map(([x, y]) => new THREE.Vector2(x, y));
+const liquidMat = new THREE.MeshPhysicalMaterial({ color: '#8a3f0c', roughness: 0.08, metalness: 0, clearcoat: 1, sheen: 0.4, sheenColor: new THREE.Color('#ffcf8a'), emissive: '#c8641c', emissiveIntensity: 0.3 });
+bottle.add(new THREE.Mesh(new THREE.LatheGeometry(liqProf, 96), liquidMat));
+const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.78, 64), new THREE.MeshStandardMaterial({ color: '#c9a15b', metalness: 1, roughness: 0.28 }));
+cap.position.y = 2.04; bottle.add(cap);
+const capRing = new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.025, 12, 64), cap.material);
+capRing.rotation.x = Math.PI / 2; capRing.position.y = 1.7; bottle.add(capRing);
+bottle.scale.setScalar(mobile ? 0.55 : 0.62);
+
+const key = new THREE.DirectionalLight('#fff1dc', 2.2); key.position.set(4, 5, 4); scene.add(key);
+const rim = new THREE.PointLight('#ff9a3c', 30, 14, 2); rim.position.set(-2.5, 1, -2.5); scene.add(rim);
+
+// ---------- Partículas que cambian de forma ----------
+const N = mobile ? 5000 : 11000;
+const R = Math.random;
+const shapes = [[], [], [], [], [], []];
+for (let i = 0; i < N; i++) {
+  const u = i / N;
+  // 0 · polvo flotando
+  { const r = 3 + Math.pow(R(), 0.6) * 7, a = R() * 6.283, y = (R() - 0.5) * 6;
+    shapes[0].push(Math.cos(a) * r, y, Math.sin(a) * r - 2); }
+  // 1 · rodaja de bergamota: corteza + gajos
+  { const a = R() * 6.283; let r;
+    if (u < 0.45) r = 2.9 + R() * 0.25; else { const seg = Math.floor(R() * 10) * 0.628; r = R() * 2.7; const k = u < 0.75 ? seg : a; shapes[1].push(Math.cos(k) * r * 1.0, Math.sin(k) * r + 0.3, -3 + (R() - 0.5) * 0.2); continue; }
+    shapes[1].push(Math.cos(a) * r, Math.sin(a) * r + 0.3, -3 + (R() - 0.5) * 0.35); }
+  // 2 · rosa: curva de pétalos en capas
+  { const a = R() * 6.283, layer = Math.floor(R() * 4), k = 5 + layer, rr = (3.2 - layer * 0.6) * Math.abs(Math.cos(k / 2 * a)) * (0.7 + R() * 0.3);
+    shapes[2].push(Math.cos(a + layer) * rr, Math.sin(a + layer) * rr + 0.3, -3 - layer * 0.35 + (R() - 0.5) * 0.2); }
+  // 3 · ámbar y cedro: doble hélice que sube
+  { const t = R(), strand = i % 2 ? 0 : Math.PI, a = t * 18 + strand, r = 1.6 + Math.sin(t * 9) * 0.3 + (R() - 0.5) * 0.25;
+    shapes[3].push(Math.cos(a) * r, -3.4 + t * 7.4, Math.sin(a) * r - 3); }
+  // 4 · túnel dentro del frasco
+  { const a = R() * 6.283, r = 1.2 + Math.pow(R(), 2) * 3.5;
+    shapes[4].push(Math.cos(a) * r, 0.6 + Math.sin(a) * r, 4 - R() * 80); }
+  // 5 · halo final alrededor del frasco
+  { const a = R() * 6.283;
+    if (u < 0.6) { const r = 3.1 + (R() - 0.5) * 0.12; shapes[5].push(Math.cos(a) * r, 0.25 + Math.sin(a) * r, -1.2); }
+    else { const r = 4 + R() * 6; shapes[5].push(Math.cos(a) * r, (R() - 0.5) * 7, Math.sin(a) * r - 4); } }
+}
+const pg = new THREE.BufferGeometry();
+shapes.forEach((s, k) => pg.setAttribute(k ? 's' + k : 'position', new THREE.Float32BufferAttribute(s, 3)));
+pg.setAttribute('aRand', new THREE.Float32BufferAttribute(Array.from({ length: N }, R), 1));
+const pmat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  uniforms: { uShape: { value: 0 }, uTime: { value: 0 }, uPix: { value: renderer.getPixelRatio() }, uOpacity: { value: 0 }, uFlow: { value: 0 } },
+  vertexShader: /* glsl */`
+    attribute vec3 s1; attribute vec3 s2; attribute vec3 s3; attribute vec3 s4; attribute vec3 s5; attribute float aRand;
+    uniform float uShape, uTime, uPix, uFlow; varying float vA; varying float vR;
+    vec3 pick(float i) { if (i < 0.5) return position; if (i < 1.5) return s1; if (i < 2.5) return s2; if (i < 3.5) return s3; if (i < 4.5) return s4; return s5; }
+    void main() {
+      float a = floor(uShape), f = fract(uShape);
+      float t = clamp(f * 1.4 - aRand * 0.4, 0.0, 1.0); t = t * t * (3.0 - 2.0 * t);
+      vec3 p = mix(pick(a), pick(a + 1.0), t);
+      p += 0.06 * vec3(sin(uTime * 0.6 + aRand * 40.0), cos(uTime * 0.5 + aRand * 31.0), sin(uTime * 0.4 + aRand * 23.0));
+      p.z += uFlow * mod(uTime * 6.0 + aRand * 80.0, 80.0) * step(3.5, uShape) * step(uShape, 4.5);
+      vec4 mv = modelViewMatrix * vec4(p, 1.0);
+      gl_Position = projectionMatrix * mv;
+      gl_PointSize = (3.0 + aRand * 6.0) * uPix * (5.0 / max(0.5, -mv.z));
+      vA = 0.55 + 0.45 * sin(uTime * 2.0 + aRand * 60.0); vR = aRand;
+    }`,
+  fragmentShader: /* glsl */`
+    uniform float uOpacity; varying float vA; varying float vR;
+    void main() {
+      float d = length(gl_PointCoord - 0.5); if (d > 0.5) discard;
+      vec3 c = mix(vec3(0.91, 0.70, 0.42), vec3(1.0, 0.95, 0.86), step(0.82, vR));
+      gl_FragColor = vec4(c, pow(1.0 - d * 2.0, 1.6) * vA * uOpacity);
+    }`,
+});
+const points = new THREE.Points(pg, pmat); points.frustumCulled = false; scene.add(points);
+
+// ---------- Guion de cámara: [progreso, posición, a dónde mira] ----------
+const K = [
+  [0.00, [0, 0.4, 12], [0, 0.2, 0]],
+  [0.10, [-1.2, 0.3, 8.5], [-1.4, 0.2, 0]],
+  [0.22, [3.2, 1.0, 7.0], [1.5, 0.3, 0]],
+  [0.36, [-2.6, 0.2, 7.6], [-1.5, 0.2, -1]],
+  [0.46, [2.4, -0.4, 7.4], [1.5, 0.4, -1]],
+  [0.56, [0, 0.5, 7.2], [0, 0.4, 0]],
+  [0.64, [0, 0.62, 2.6], [0, 0.6, 0]],
+  [0.80, [0, 0.6, -42], [0, 0.6, -70]],
+  [0.80001, [0, 0.4, 13], [0, 0.2, 0]],
+  [0.92, [-1.0, 0.35, 8.6], [-1.7, 0.25, 0]],
+  [1.00, [-1.2, 0.3, 7.8], [-1.8, 0.25, 0]],
+];
+const mobZ = mobile ? 1.15 : 1;
+const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
+function cameraAt(p) {
+  let i = 0; while (i < K.length - 2 && p > K[i + 1][0]) i++;
+  const [p0, a0, l0] = K[i], [p1, a1, l1] = K[i + 1];
+  const t = smooth(p0, p1, p);
+  camPos.set(lerp(a0[0], a1[0], t), lerp(a0[1], a1[1], t), lerp(a0[2], a1[2], t));
+  if (camPos.z > 0) camPos.z *= mobZ;
+  camLook.set(lerp(l0[0], l1[0], t) * (mobile ? 0 : 1), lerp(l0[1], l1[1], t), lerp(l0[2], l1[2], t));
+  if (mobile) camLook.y -= 1.4 * smooth(0.84, 0.92, p) + 1.0 * smooth(0.08, 0.12, p) * (1 - smooth(0.56, 0.62, p)); // en móvil el texto va abajo: sube el frasco
+}
+function shapeAt(p) {
+  if (p < 0.24) return 0;
+  if (p < 0.30) return smooth(0.24, 0.30, p);
+  if (p < 0.38) return 1 + smooth(0.36, 0.40, p);
+  if (p < 0.48) return 2 + smooth(0.46, 0.50, p) * (p < 0.46 ? 0 : 1);
+  if (p < 0.585) return 3;
+  if (p < 0.80) return 3 + smooth(0.585, 0.65, p);
+  return 5;
+}
+
+// Ratón: leve paralaje (solo ordenador)
+const mouse = new THREE.Vector2(), mouseS = new THREE.Vector2();
+if (!mobile) addEventListener('pointermove', (e) => mouse.set(e.clientX / innerWidth - 0.5, e.clientY / innerHeight - 0.5));
+
+let w = innerWidth;
+addEventListener('resize', () => {
+  if (mobile && innerWidth === w) return; // ignora la barra de direcciones del móvil
+  w = innerWidth;
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+let ps = progress();
+const clock = new THREE.Clock();
+renderer.compile(scene, camera);
+ready = true;
+
+renderer.setAnimationLoop((now) => {
+  if (auto) auto(now);
+  const dt = Math.min(clock.getDelta(), 0.05), time = clock.elapsedTime;
+  const target = progress();
+  ps = reduced ? target : (Math.abs(target - ps) > 0.25 ? target : lerp(ps, target, 1 - Math.pow(0.0015, dt)));
+  if (Math.abs(ps - target) < 1e-5) ps = target;
+  updateDom(ps);
+
+  cameraAt(ps);
+  mouseS.lerp(mouse, 0.05);
+  camera.position.copy(camPos).add(new THREE.Vector3(mouseS.x * 0.6, -mouseS.y * 0.4, 0));
+  camera.lookAt(camLook);
+
+  // el frasco sale de la oscuridad y gira despacio
+  renderer.toneMappingExposure = lerp(0.25, 1.05, smooth(0, 0.08, ps));
+  bottle.rotation.y = (reduced ? 0 : time * 0.15) + ps * Math.PI * 2.5;
+  bottle.position.y = reduced ? 0 : Math.sin(time * 0.8) * 0.06;
+  liquidMat.emissiveIntensity = 0.3 + smooth(0.58, 0.70, ps) * 2.5 * (ps < 0.8 ? 1 : 0) + smooth(0.86, 1, ps) * 0.4;
+  glow.material.opacity = 0.55 + smooth(0.86, 1, ps) * 0.45;
+  rim.intensity = 30 + smooth(0.86, 1, ps) * 30;
+
+  pmat.uniforms.uShape.value = shapeAt(ps);
+  pmat.uniforms.uTime.value = reduced ? 0 : time;
+  pmat.uniforms.uFlow.value = smooth(0.64, 0.70, ps);
+  pmat.uniforms.uOpacity.value = smooth(0.0, 0.1, ps) * 0.85 + 0.15;
+
+  renderer.render(scene, camera);
+});
+}
+</script>
+</body>
+</html>
